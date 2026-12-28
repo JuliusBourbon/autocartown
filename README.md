@@ -1,6 +1,6 @@
 # AutoCarTown
 
-A lightweight Windows helper tool for automating fishing and drag racing minigames in Roblox (*Meet or Fish / Car Town*).
+A lightweight Windows helper tool for automating fishing, drag racing, and NASCAR rhythm minigames in Roblox (*Meet or Fish / Car Town*).
 
 Instead of modifying the game, AutoCarTown simply watches colors on your screen and clicks for you at the right moment. Launch it once, keep it running in standby, and trigger what you need using simple keyboard shortcuts.
 
@@ -18,6 +18,12 @@ Instead of modifying the game, AutoCarTown simply watches colors on your screen 
   - Clicks **Start** to begin the countdown.
   - Waits for the green light to turn on, then immediately clicks **GO!**.
   - Tracks the moving needle and clicks **GO!** on the green shift line **3 times**, then automatically returns to standby.
+
+- **Auto NASCAR**
+  - Waits for the 3-second countdown and rhythm track to appear.
+  - Taps **SPACE** right when a short note (dot) fills the white circle for a clean hit.
+  - Holds **SPACE** as soon as a long note (bar) fills the white circle, and releases right as the end of the bar is about to leave the circle.
+  - Automatically returns to standby once the race finishes and the results screen appears.
 
 - **Minimal On-Screen Overlay**
   - Displays a clean, transparent text bar at the top-right corner of your screen showing only the shortcuts you can use in the current mode.
@@ -50,6 +56,7 @@ pip install mss
 | :--- | :--- |
 | **`Ctrl + Alt + F`** | Start **Auto Fishing** (runs continuously) |
 | **`Ctrl + Alt + R`** | Run **Auto Race** once (*Start → Green Light → 3x Shift*) |
+| **`Ctrl + Alt + N`** | Start **Auto NASCAR** (plays short & long notes until race ends) |
 | **`Ctrl + Alt + S`** *(or `F9`)* | Stop the active mode and return to **Standby** |
 | **`F8`** | Pause or resume **Auto Fishing** |
 | **`Ctrl + Alt + Q`** | Exit AutoCarTown completely |
@@ -75,6 +82,12 @@ If buttons or lights are in slightly different positions on your screen, you can
   Hover over the center of the **Start / GO!** circle and press **`F6`**, or hover over the left green countdown light and press **`F7`**.
 
 - **Fine-tuning race shift timing:** If race shifts feel slightly early or late on your PC, adjust `"latency_ms"` in `autorace/vision.py` (higher clicks slightly earlier; lower clicks slightly later).
+
+- **NASCAR calibration:**
+  ```powershell
+  python autonascar\vision.py calibrate
+  ```
+  Hover over the center of the white target circle and press **`F6`**, or hover over the top green part of the **SPACE** button and press **`F7`**.
 
 ---
 

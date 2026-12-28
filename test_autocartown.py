@@ -4,6 +4,7 @@ import controller
 from autofishing.vision import FishingVision, RING_HALF_BOX as FISH_HALF
 from autorace.vision import RaceVision, RING_HALF_BOX as RACE_HALF
 from autorace.runner import _estimate_angular_speed
+from autonascar.vision import NascarVision, LONG_NOTE_MIN_WIDTH
 
 
 def _make_ring(half_box: int, green_start: float, green_span: float, needle_deg: float | None) -> bytes:
@@ -85,7 +86,41 @@ def run_tests() -> None:
         controller.is_key_down = orig_down
         controller.is_failsafe_triggered = orig_fail
 
-    print("[PASS] Semua pengujian AutoCarTown (AutoFishing, AutoRace, & Shortcut Global) lulus!")
+    # 4. Verifikasi AutoNascar (Short Note vs Long Note hijau, bridging rim lingkaran putih, & Held Blue bar)
+    nvis = NascarVision()
+    w, h = nvis.scan_width, nvis.scan_height
+
+    def make_track_buf(notes: list[tuple[int, int, tuple[int, int, int]]]) -> bytes:
+        arr = bytearray([59, 59, 59, 255] * (w * h))
+        for x_l, x_r, (r, g, b) in notes:
+            for abs_x in range(max(nvis.scan_left, x_l), min(nvis.scan_left + w, x_r + 1)):
+                # Simulasikan garis lingkaran putih/cyan menutupi x=936..940 dan x=978..982
+                if 936 <= abs_x <= 940 or 978 <= abs_x <= 982:
+                    pr, pg, pb = (150, 250, 255)
+                else:
+                    pr, pg, pb = (r, g, b)
+                i = abs_x - nvis.scan_left
+                for row in (0, h - 1):
+                    off = (row * w + i) * 4
+                    arr[off], arr[off + 1], arr[off + 2] = pb, pg, pr
+        return bytes(arr)
+
+    # Short Note (~32 px) tepat di tengah lingkaran putih (943..975) -> tidak terbelah garis lingkaran!
+    s_scan = nvis.analyze_track_raw(make_track_buf([(943, 975, (97, 175, 74))]))
+    assert len(s_scan["green_segments"]) == 1, s_scan
+    sl, sr = s_scan["green_segments"][0]
+    assert (sr - sl + 1) < LONG_NOTE_MIN_WIDTH and abs(((sl + sr) * 0.5) - 959.0) <= 2.0, s_scan
+
+    # Long Note hijau (~180 px) memenuhi lingkaran putih (942..1120) -> 1 segmen utuh >= LONG_NOTE_MIN_WIDTH
+    l_scan = nvis.analyze_track_raw(make_track_buf([(942, 1120, (97, 175, 74))]))
+    assert len(l_scan["green_segments"]) == 1 and (l_scan["green_segments"][0][1] - l_scan["green_segments"][0][0] + 1) >= LONG_NOTE_MIN_WIDTH, l_scan
+
+    # Held Blue Long Note (915..972) diikuti Green Note berikutnya (1015..1120) -> TIDAK boleh bergabung!
+    hb_scan = nvis.analyze_track_raw(make_track_buf([(915, 972, (108, 180, 248)), (1015, 1120, (97, 175, 74))]))
+    assert len(hb_scan["held_segments"]) == 1 and hb_scan["held_segments"][0][1] <= nvis.long_release_x, hb_scan
+    assert len(hb_scan["green_segments"]) == 1 and hb_scan["green_segments"][0][0] >= 1010, hb_scan
+
+    print("[PASS] Semua pengujian AutoCarTown (AutoFishing, AutoRace, AutoNascar, & Shortcut Global) lulus!")
 
 
 if __name__ == "__main__":

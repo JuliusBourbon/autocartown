@@ -21,7 +21,9 @@ MOUSEEVENTF_LEFTUP = 0x0004
 # Virtual Key Codes Windows
 VK_CONTROL = 0x11
 VK_ALT = 0x12
+VK_SPACE = 0x20
 VK_F = 0x46
+VK_N = 0x4E
 VK_Q = 0x51
 VK_R = 0x52
 VK_S = 0x53
@@ -30,9 +32,13 @@ VK_F7 = 0x76
 VK_F8 = 0x77  # Pause / Resume saat Auto Fishing aktif
 VK_F9 = 0x78  # Alternatif cepat untuk menghentikan modul aktif
 
+KEYEVENTF_KEYUP = 0x0002
+_SPACE_SCAN = _user32.MapVirtualKeyW(VK_SPACE, 0) or 0x39
+
 # Shortcut Global AutoCarTown
 START_FISHING_COMBO = (VK_CONTROL, VK_ALT, VK_F)  # Ctrl + Alt + F -> Mulai loop Auto Fishing
 START_RACE_COMBO = (VK_CONTROL, VK_ALT, VK_R)     # Ctrl + Alt + R -> Jalankan 1x Auto Race
+START_NASCAR_COMBO = (VK_CONTROL, VK_ALT, VK_N)   # Ctrl + Alt + N -> Jalankan Auto NASCAR
 STOP_MODULE_COMBO = (VK_CONTROL, VK_ALT, VK_S)    # Ctrl + Alt + S -> Hentikan modul aktif (kembali Standby)
 EXIT_SCRIPT_COMBO = (VK_CONTROL, VK_ALT, VK_Q)    # Ctrl + Alt + Q -> Keluar dari main.py sepenuhnya
 
@@ -141,6 +147,36 @@ def left_click(x: int, y: int, hold_sec: float = 0.015) -> None:
 def instant_click(x: int, y: int, hold_sec: float = 0.004) -> None:
     """Klik kiri super cepat (4 ms) untuk GO! di autorace agar Activated pada LEFTUP tidak tertunda."""
     left_click(x, y, hold_sec=hold_sec)
+
+
+def space_down() -> None:
+    """Menekan & menahan tombol SPACE (disertai hardware scan code 0x39 untuk Roblox)."""
+    _user32.keybd_event(VK_SPACE, _SPACE_SCAN, 0, 0)
+
+
+def space_up() -> None:
+    """Melepas tombol SPACE."""
+    _user32.keybd_event(VK_SPACE, _SPACE_SCAN, KEYEVENTF_KEYUP, 0)
+
+
+def tap_space(hold_sec: float = 0.022) -> None:
+    """Mengetuk tombol SPACE sekali dengan presisi untuk Short Note NASCAR."""
+    space_down()
+    if hold_sec > 0:
+        time.sleep(hold_sec)
+    space_up()
+
+
+def mouse_down(x: int, y: int) -> None:
+    """Menekan & menahan klik kiri mouse (opsi alternatif input NASCAR)."""
+    _user32.SetCursorPos(int(x), int(y))
+    _user32.mouse_event(MOUSEEVENTF_MOVE, 1, 0, 0, 0)
+    _user32.mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
+
+
+def mouse_up() -> None:
+    """Melepas klik kiri mouse."""
+    _user32.mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
 
 
 def ui_click(x: int, y: int) -> None:
