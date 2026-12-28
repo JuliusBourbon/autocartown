@@ -5,29 +5,31 @@ from autorace.vision import RaceVision
 TARGET_SHIFTS = 3              # Jumlah klik GO! saat jarum menyentuh zona hijau setelah lampu hijau
 START_FOCUS_RETRY_SEC = 0.85   # Jika klik Start ke-1 hanya memindahkan fokus jendela, klik ulang sekali
 SHIFT_COOLDOWN_SEC = 0.16      # Debounce minimum antar-shift
-MAX_SUBFRAME_WAIT_SEC = 0.014  # Batas interpolasi tidur sub-frame (14 ms) menuju titik tengah garis hijau
+MAX_SUBFRAME_WAIT_SEC = 0.020  # Cakupan interpolasi sub-frame (20 ms > 1 frame 60 FPS = 16.7 ms)
+MAX_FRAME_AGE_SEC = 0.024      # Batas aman ekstrapolasi umur frame duplikat
+OLS_WINDOW_SEC = 0.095         # Jendela histori transisi frame terbaru (~5-6 frame)
+OLS_MAX_SAMPLES = 6
 
 
-def _estimate_angular_speed(samples: list[tuple[float, float]], default_speed: float = 260.0) -> float:
-    """Menghitung kecepatan sudut jarum secara real-time (derajat/detik) dari histori ~20-100 ms terakhir."""
-    if len(samples) < 2:
+def _estimate_angular_speed(samples: list[tuple[float, float]], default_speed: float = 190.0) -> float:
+    """
+    Menghitung kecepatan sudut jarum (deg/s) via regresi linear (OLS) dari
+    sampel transisi frame Roblox yang sudah dideduplikasi (bebas frame duplikat).
+    """
+    n = len(samples)
+    if n < 2:
         return default_speed
-    t_now, r_now = samples[-1]
-    best_omega = None
-    for t_old, r_old in samples:
-        dt = t_now - t_old
-        dr = r_now - r_old
-        if dt >= 0.018 and dr >= 1.5:
-            best_omega = dr / dt
-            break
-    if best_omega is None:
-        dt = t_now - samples[0][0]
-        dr = r_now - samples[0][1]
-        if dt > 0.003 and dr > 0.5:
-            best_omega = dr / dt
-        else:
-            return default_speed
-    return max(50.0, min(1000.0, best_omega))
+    t0 = samples[0][0]
+    if (samples[-1][0] - t0) < 0.012:
+        return default_speed
+
+    mean_t = sum(t - t0 for t, _ in samples) / n
+    mean_r = sum(r for _, r in samples) / n
+    num = sum(((t - t0) - mean_t) * (r - mean_r) for t, r in samples)
+    den = sum(((t - t0) - mean_t) ** 2 for t, _ in samples)
+    if den <= 1e-9:
+        return default_speed
+    return max(80.0, min(600.0, num / den))
 
 
 def run_once(vis: RaceVision) -> None:
@@ -115,6 +117,7 @@ def run_once(vis: RaceVision) -> None:
         prev_rpm: float | None = None
         inactive_since: float | None = None
         rpm_samples: list[tuple[float, float]] = []
+        last_change_t = 0.0
 
         while shifts_done < TARGET_SHIFTS:
             if controller.should_stop_module():
@@ -128,13 +131,15 @@ def run_once(vis: RaceVision) -> None:
                 time.sleep(0.004)
                 continue
 
+            t_before = time.perf_counter()
             g = vis.check_gauge()
-            now = time.perf_counter()
+            t_after = time.perf_counter()
+            t_mid = (t_before + t_after) * 0.5
 
             if not g["active"]:
                 if inactive_since is None:
-                    inactive_since = now
-                elif (now - inactive_since) > 3.0:
+                    inactive_since = t_after
+                elif (t_after - inactive_since) > 3.0:
                     print("[AutoRace] Gauge sudah hilang dari layar (>3s). Mengakhiri sesi.")
                     break
                 time.sleep(0.005)
@@ -144,13 +149,19 @@ def run_once(vis: RaceVision) -> None:
             needle_rpm = g["needle_rpm"]
             green_range = g["green_rpm_range"]
 
+            # Hanya rekam saat needle_rpm benar-benar berubah (deduplikasi frame 60 FPS vs polling 100 Hz)
             if needle_rpm is not None:
-                if rpm_samples and needle_rpm < (rpm_samples[-1][1] - 3.0):
-                    rpm_samples.clear()
-                rpm_samples.append((now, needle_rpm))
-                cutoff = now - 0.10
-                while len(rpm_samples) > 2 and rpm_samples[0][0] < cutoff:
-                    rpm_samples.pop(0)
+                if not rpm_samples or needle_rpm < (rpm_samples[-1][1] - 3.0):
+                    rpm_samples = [(t_mid, needle_rpm)]
+                    last_change_t = t_mid
+                elif needle_rpm > rpm_samples[-1][1]:
+                    rpm_samples.append((t_mid, needle_rpm))
+                    last_change_t = t_mid
+                    cutoff = t_mid - OLS_WINDOW_SEC
+                    while len(rpm_samples) > OLS_MAX_SAMPLES or (
+                        len(rpm_samples) > 2 and rpm_samples[0][0] < cutoff
+                    ):
+                        rpm_samples.pop(0)
 
             if not shift_armed:
                 if (
@@ -166,12 +177,16 @@ def run_once(vis: RaceVision) -> None:
                 g_min, g_max = green_range
                 target_center = (g_min + g_max) * 0.5
                 omega = _estimate_angular_speed(rpm_samples)
-                deg_to_center = target_center - needle_rpm
+
+                # Ekstrapolasi posisi jarum hidup saat ini (kompensasi waktu grab & frame duplikat)
+                frame_age = max(0.0, min(MAX_FRAME_AGE_SEC, t_after - last_change_t))
+                live_rpm = needle_rpm + (omega * frame_age)
+                deg_to_center = target_center - live_rpm
 
                 should_fire = False
                 slept_ms = 0.0
 
-                if g["trigger"] or needle_rpm >= (g_min - 0.5):
+                if g["trigger"] or live_rpm >= (g_min - 0.5):
                     should_fire = True
                 elif 0.0 < deg_to_center <= 14.0:
                     time_to_center = deg_to_center / omega
@@ -184,7 +199,7 @@ def run_once(vis: RaceVision) -> None:
                         should_fire = True
 
                 if should_fire:
-                    controller.instant_click(bx, by, hold_sec=0.004)
+                    controller.instant_click(bx, by, hold_sec=0.002)
                     shifts_done += 1
                     shift_armed = False
                     cooldown_until = time.perf_counter() + SHIFT_COOLDOWN_SEC
@@ -193,8 +208,8 @@ def run_once(vis: RaceVision) -> None:
                     prev_rpm = None
                     print(
                         f"  -> [Race Shift {shifts_done}/{TARGET_SHIFTS}] "
-                        f"Zona:{g_min:.1f}..{g_max:.1f} | Jarum:{needle_rpm:.1f} "
-                        f"| Speed:{omega:.0f} deg/s | SubWait:{slept_ms:.1f}ms -> Klik 'GO!'"
+                        f"Zona:{g_min:.1f}..{g_max:.1f} | Jarum:{needle_rpm:.1f} (Live:{live_rpm:.1f}) "
+                        f"| Speed:{omega:.0f} deg/s | Age:{frame_age*1000:.1f}ms | SubWait:{slept_ms:.1f}ms -> Klik 'GO!'"
                     )
                     continue
 

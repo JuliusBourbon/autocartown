@@ -27,8 +27,9 @@ DEFAULT_CONFIG = {
     "yellow_row1_y": 276 + WINDOW_Y_OFFSET,     # 299 (baris lampu kuning ke-1)
     "green_light_y": 502 + WINDOW_Y_OFFSET,     # 525 (baris lampu hijau ke-4)
 
-    # Estimasi latensi sistem + render frame Roblox (milidetik) untuk prediksi kecepatan jarum.
-    "latency_ms": 20.0,
+    # Estimasi latensi klik + render Roblox (ms) setelah kompensasi frame_age.
+    # Nilai 23.0 ms + frame_age (5-15 ms) menghasilkan total kompensasi ~28-38 ms ke tengah zona hijau.
+    "latency_ms": 23.0,
 }
 
 CONFIG_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.json")
@@ -97,7 +98,7 @@ class RaceVision:
         cx = int(self.cfg["gauge_center_x"])
         cy = int(self.cfg["gauge_center_y"])
         radius = int(self.cfg["ring_radius"])
-        self.latency_ms = float(self.cfg.get("latency_ms", 20.0))
+        self.latency_ms = float(self.cfg.get("latency_ms", 23.0))
         self.button_pos = (cx, cy)
 
         lx = int(self.cfg["light_left_x"])

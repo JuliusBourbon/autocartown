@@ -44,15 +44,18 @@ def run_tests() -> None:
     assert fvis.analyze_action_button_raw(bytes([78, 127, 95, 255] * 25))[0] == "cast"
     assert fvis.analyze_action_button_raw(bytes([152, 128, 38, 255] * 25))[0] is None
 
-    # 2. Verifikasi AutoRace (latency_ms=20.0 + perpindahan garis hijau jarak dekat + omega)
+    # 2. Verifikasi AutoRace (latency_ms=23.0 + perpindahan garis hijau jarak dekat + OLS omega)
     rvis = RaceVision()
-    assert rvis.latency_ms == 20.0, f"latency_ms berubah: {rvis.latency_ms}"
+    assert rvis.latency_ms == 23.0, f"latency_ms berubah: {rvis.latency_ms}"
     for g_deg in (33.0, 38.0, 31.0):
         res = rvis.analyze_gauge_raw(_make_ring(RACE_HALF, g_deg, 6.0, 240.0))
         exp_min = (g_deg - 180.0) % 360.0
         g_min, g_max = res["green_rpm_range"]
         assert abs(g_min - exp_min) <= 1.0 and (g_max - g_min) <= 7.5, res
-    assert abs(_estimate_angular_speed([(0.0, 100.0), (0.05, 115.0)]) - 300.0) < 1.0
+    # Uji OLS pada transisi 60 FPS yang mengandung noise kuantisasi 0.5 deg (true ~190 deg/s)
+    ols_samples = [(0.000, 150.0), (0.0167, 153.0), (0.0333, 156.5), (0.0500, 159.5), (0.0667, 162.5)]
+    omega_est = _estimate_angular_speed(ols_samples)
+    assert 184.0 <= omega_est <= 196.0, f"OLS omega meleset: {omega_est}"
 
     # 3. Verifikasi shortcut global & stop modul tanpa mematikan script
     orig_down = controller.is_key_down
